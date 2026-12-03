@@ -82,10 +82,17 @@ Arm these as persistent monitors in your own session:
 | dead panes | `dori dead-panes --loop 3` | `^(DEAD_PANE\|UNRECOGNISED_PANE)` |
 | host guard | `dori guard --loop 1` | `^HOST_GUARD` |
 | freshness | `dori freshness --loop 5` | `^(NUDGED\|POSTED\|NO-REPORT\|PENDING-REPORT\|STALE-REPORT\|STALLED\|JOURNAL-ERROR\|WORKING-WHILE-PAUSED)` |
-| Slack inbound (Slack only) | `dori inbound slack --loop 1` | `^INBOUND` |
+| Slack inbound (Slack only) | `dori inbound slack --loop 1`, or `dori inbound slack --socket --loop 1` (below) | `^INBOUND` |
 | Telegram inbound (Telegram only) | `DORI_TELEGRAM_TOKEN=… DORI_TELEGRAM_OWNER_ID=… dori inbound telegram --loop 1` | `^INBOUND` |
 | presence (optional) | `dori presence slack` or `dori presence discord` | `^PRESENCE_READY` |
 
-## 6. First look around
+Slack Socket Mode delivers @mentions and DMs within seconds instead of on the next poll. It needs the bot token plus an app-level token. Turn on Socket Mode for the app, subscribe it to `app_mention`, `message.im`, `message.channels` and `message.groups` (scopes `im:history`, `channels:history`, `groups:history`), create an app-level token with `connections:write`, write it to a file in this home (`chmod 600`) and point `DORI_SLACK_APP_TOKEN_FILE` at it, in the lead's listener only. Run one `--socket` listener per app token: Slack gives each event to only one open connection, so a second listener silently takes events from the first (`--socket` refuses to start in a lane, and launch empties the variable for lanes). `--socket` also prints channel messages that call the bot by a name in `slackNames` (config.json, or `DORI_SLACK_NAMES="a,b"`; empty by default) and replies in channel threads the bot posted in, and keeps running the poll above once or every `--loop` minutes. Each message is printed once across both paths.
+
+
+## 6. Supervisor (macOS, hc)
+
+Install the LaunchAgent that keeps the harness alive (label `dev.dori.supervisor.<group>`, one per dori home; `install` prints its plist path): `DORI_HOME=~/.dori bun scripts/supervisor/main.ts install` in the dori-superagent checkout. Every 60 seconds and at login it checks that the hc core is up, that the lead, duty and both loops are alive and registered, and that the lead runs its inbound listeners. It repairs whatever is missing: it starts the core, re-registers a live session, and relaunches a lost lead with a handoff prompt (`prompts/supervisor-handoff.md`). It nudges the lead to re-arm missing listeners (a listener counts only while it runs under the lead, since its lines reach only the session that armed it) and stops orphaned ones. It never opens a second lead while one is alive. The log is `~/Library/Logs/dori-supervisor.log`; `pause` and `resume` stop and restart repairs. To restart the host, use `restart-host --text '<why>'`, never a direct restart.
+
+## 7. First look around
 
 Once the bot is live, explore the machine: running coding-agent sessions, the tools in use, recent logs. Write what you find into memory, and adopt any running lanes with `dori adopt`.

@@ -26,7 +26,7 @@ type Uid = number | undefined;
  * and owner-only (no group or other bits). The mode and owner are POSIX checks: on Windows stat reports 0666 or 0444 and
  * no uid, so there the NTFS ACL is the owner's job and boot says so (WIN32_ACL_NOTICE).
  */
-const readTokenFile = (path: string, platform: string, uid: Uid): string => {
+const readTokenFile = (path: string, platform: string, uid: Uid, name = "DORI_SLACK_TOKEN_FILE"): string => {
   // `path` is already resolved (see tokenFileToRead). POSIX opens it as-is with O_NOFOLLOW, so a link put at that name
   // after it was resolved is refused, never followed.
   const posix = platform !== "win32";
@@ -34,26 +34,26 @@ const readTokenFile = (path: string, platform: string, uid: Uid): string => {
   try {
     fd = openSync(path, constants.O_RDONLY | (posix ? constants.O_NONBLOCK | constants.O_NOFOLLOW : 0));
   } catch {
-    throw new TokenFileError(`DORI_SLACK_TOKEN_FILE ${path} cannot be read`);
+    throw new TokenFileError(`${name} ${path} cannot be read`);
   }
   try {
     const st = fstatSync(fd);
-    if (!st.isFile()) throw new TokenFileError(`DORI_SLACK_TOKEN_FILE ${path} is not a regular file`);
+    if (!st.isFile()) throw new TokenFileError(`${name} ${path} is not a regular file`);
     if (platform !== "win32") {
       if (uid !== undefined && st.uid !== uid)
-        throw new TokenFileError(`DORI_SLACK_TOKEN_FILE ${path} is owned by uid ${st.uid}, not by this user (${uid})`);
+        throw new TokenFileError(`${name} ${path} is owned by uid ${st.uid}, not by this user (${uid})`);
       if ((st.mode & 0o077) !== 0)
         throw new TokenFileError(
-          `DORI_SLACK_TOKEN_FILE ${path} is open to group or others (mode ${(st.mode & 0o777).toString(8)}); chmod 600 it`,
+          `${name} ${path} is open to group or others (mode ${(st.mode & 0o777).toString(8)}); chmod 600 it`,
         );
     }
     let value: string;
     try {
       value = readFileSync(fd, "utf8").trim();
     } catch {
-      throw new TokenFileError(`DORI_SLACK_TOKEN_FILE ${path} cannot be read`);
+      throw new TokenFileError(`${name} ${path} cannot be read`);
     }
-    if (!value) throw new TokenFileError(`DORI_SLACK_TOKEN_FILE ${path} is empty`);
+    if (!value) throw new TokenFileError(`${name} ${path} is empty`);
     return value;
   } finally {
     closeSync(fd);
@@ -74,6 +74,30 @@ export const slackToken = (
   if (token) return token;
   const path = tokenFileToRead(env, configFile);
   return path ? readTokenFile(path, platform, uid) : undefined;
+};
+
+/** Names the Socket Mode app token (xapp) file. There is no raw-token variable: the token never sits in an env. */
+export const APP_TOKEN_FILE = "DORI_SLACK_APP_TOKEN_FILE";
+
+/**
+ * The Socket Mode app token from the file DORI_SLACK_APP_TOKEN_FILE names: resolved once, refused outside this home
+ * unless OUTSIDE_HOME_FLAG is 1 (as for the bot token's file), then read with the same single-descriptor owner-only checks.
+ */
+export const slackAppToken = (
+  env: Env = process.env,
+  platform: string = process.platform,
+  uid: Uid = process.getuid?.(),
+  configFile: string = configPath(),
+): string | undefined => {
+  const named = env[APP_TOKEN_FILE];
+  if (!named) return undefined;
+  const home = homeOf(configFile);
+  const file = real(isAbsolute(named) ? named : `${process.cwd()}${sep}${named}`);
+  if (!inside(home, file) && env[OUTSIDE_HOME_FLAG] !== "1")
+    throw new TokenFileError(
+      `${APP_TOKEN_FILE} ${file} is outside this home (${home}), so it may be another home's; set ${OUTSIDE_HOME_FLAG}=1 if it is meant`,
+    );
+  return readTokenFile(file, platform, uid, APP_TOKEN_FILE);
 };
 
 /** Set by launch beside DORI_SLACK_TOKEN_FILE to the same string: the path a lane gets is already resolved. */
@@ -174,7 +198,8 @@ export const homeTokenFile = (env: Env, configFile: string): string | undefined 
  * variable over), so it is refused unless DORI_SLACK_TOKEN_FILE_OUTSIDE_HOME=1 says it was meant. With no token file at
  * all nothing is added, as before. DORI_SLACK_TOKEN is passed empty: an hc lane inherits the core's env, which may hold
  * another home's token, and a set DORI_SLACK_TOKEN is read before the file. The allow flag is passed empty too, so a
- * lane never carries this home's permission into a home it starts.
+ * lane never carries this home's permission into a home it starts. DORI_SLACK_APP_TOKEN_FILE is passed empty: a lane
+ * holding it could open a second Socket Mode connection, and Slack gives each event to only one connection.
  */
 export const laneTokenEnv = (env: Env, configFile: string): Record<string, string> => {
   const pass = (file: string): Record<string, string> => ({
@@ -183,6 +208,7 @@ export const laneTokenEnv = (env: Env, configFile: string): Record<string, strin
     [RESOLVED_HOME]: homeOf(configFile),
     DORI_SLACK_TOKEN: "",
     [OUTSIDE_HOME_FLAG]: "",
+    [APP_TOKEN_FILE]: "",
   });
   const file = homeTokenFile(env, configFile);
   if (file) return pass(file);
@@ -195,8 +221,11 @@ export const laneTokenEnv = (env: Env, configFile: string): Record<string, strin
       throw new TokenFileError(`${own} links outside this home (${home}), so it may be another home's token file`);
     return pass(resolved);
   }
-  // No token file: nothing is added, except that an inherited allow flag is emptied so no lane carries it onward.
-  return env[OUTSIDE_HOME_FLAG] ? { [OUTSIDE_HOME_FLAG]: "" } : {};
+  // No token file: nothing is added, except that an inherited allow flag or app token file is emptied.
+  return {
+    ...(env[OUTSIDE_HOME_FLAG] ? { [OUTSIDE_HOME_FLAG]: "" } : {}),
+    ...(env[APP_TOKEN_FILE] ? { [APP_TOKEN_FILE]: "" } : {}),
+  };
 };
 
 /**
