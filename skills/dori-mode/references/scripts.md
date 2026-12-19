@@ -179,6 +179,8 @@ Prints `INBOUND <source> <channel> <thread> <ts> <user> <text>`. It reads from t
 - `own-thread`: new replies in any thread the Dori posted in, tagged or not;
 - `unread`: DMs, group DMs and channels with unread mentions.
 
+With `--rest-to FILE`, stdout carries only DMs, group DMs and mentions, and thread replies are appended to FILE for a second watcher: a watcher that batches or truncates a busy stream then never cuts a DM off behind thread chatter.
+
 Messages from other people and agents with a user ID are delivered; the Dori's own user, bot and app identities and housekeeping events are skipped. Every message the Dori posts records its thread in `<stateDir>/slack-threads.json`, whichever helper sends it, so a guest's untagged reply under a root posted with a raw API call is still found.
 
 ### `dori inbound telegram [--loop MIN]`

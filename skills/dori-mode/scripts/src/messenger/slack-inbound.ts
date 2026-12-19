@@ -55,6 +55,18 @@ async function userTokenOnly(
   }
 }
 
+/**
+ * Lines a person is waiting on (a DM, a group DM, a mention) versus thread chatter. A busy listener's output is batched
+ * and truncated by the watcher reading it, so a DM printed after a burst of thread replies can be cut off unseen;
+ * `--rest-to FILE` sends the chatter to its own file and keeps stdout to the lines that must never wait.
+ */
+const PRIORITY: ReadonlySet<Inbound["source"]> = new Set(["unread"]);
+
+export const splitInbound = (all: readonly Inbound[]): { readonly priority: Inbound[]; readonly rest: Inbound[] } => ({
+  priority: all.filter((i) => PRIORITY.has(i.source)),
+  rest: all.filter((i) => !PRIORITY.has(i.source)),
+});
+
 export const pollSlackInbound = async (
   slack: Slack,
   ledger: ThreadLedger,
