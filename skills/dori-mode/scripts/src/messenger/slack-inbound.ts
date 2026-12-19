@@ -4,13 +4,44 @@ import { fromOtherSlackIdentity, type SlackIdentity } from "./slack-identity.ts"
 import { type ThreadLedger, tsAfter } from "./thread-ledger.ts";
 
 export type Inbound = {
-  readonly source: "threads-view" | "own-thread" | "unread";
+  readonly source: "threads-view" | "own-thread" | "unread" | "mention" | "dm" | "namecall";
   readonly channel: string;
   readonly ts: string;
   readonly threadTs?: string | undefined;
   readonly user?: string | undefined;
   readonly text?: string | undefined;
 };
+
+/**
+ * Lines a person is waiting on (a DM, a group DM, a mention, an unread count) versus thread chatter. A busy listener's output is batched
+ * and truncated by the watcher reading it, so a DM printed after a burst of thread replies can be cut off unseen;
+ * `--rest-to FILE` sends the chatter to its own file and keeps stdout to the lines that must never wait.
+ */
+export const isPriorityInbound = (i: Inbound): boolean =>
+  i.source === "dm" || i.source === "mention" || i.source === "unread";
+
+/**
+ * Where one inbound line goes: stdout for a priority line, or always without a rest sink; otherwise the rest sink. A
+ * failed rest write prints the line on stdout instead, because it is already marked seen and would never come back.
+ */
+export const routeInbound =
+  (out: (line: string) => void, rest?: (line: string) => void) =>
+  (i: Inbound): void => {
+    const line = formatSlackInbound(i);
+    if (!rest || isPriorityInbound(i)) {
+      out(line);
+      return;
+    }
+    try {
+      rest(line);
+    } catch (e) {
+      out(`WARN --rest-to: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300));
+      out(line);
+    }
+  };
+
+export const formatSlackInbound = (i: Inbound): string =>
+  `INBOUND ${i.source} ${i.channel} ${i.threadTs ?? "-"} ${i.ts || "-"} ${i.user ?? "-"} ${JSON.stringify((i.text ?? "").slice(0, 200))}`;
 
 type Msg = {
   readonly ts?: string;
@@ -54,44 +85,6 @@ async function userTokenOnly(
     return {};
   }
 }
-
-/**
- * Lines a person is waiting on (unread DMs, group DMs and mention counts) versus thread replies. A busy listener's output is batched
- * and truncated by the watcher reading it, so a DM printed after a burst of thread replies can be cut off unseen;
- * `--rest-to FILE` sends the chatter to its own file and keeps stdout to the lines that must never wait.
- */
-const PRIORITY: ReadonlySet<Inbound["source"]> = new Set(["unread"]);
-
-export const splitInbound = (all: readonly Inbound[]): { readonly priority: Inbound[]; readonly rest: Inbound[] } => ({
-  priority: all.filter((i) => PRIORITY.has(i.source)),
-  rest: all.filter((i) => !PRIORITY.has(i.source)),
-});
-
-export const formatSlackInbound = (i: Inbound): string =>
-  `INBOUND ${i.source} ${i.channel} ${i.threadTs ?? "-"} ${i.ts || "-"} ${i.user ?? "-"} ${JSON.stringify((i.text ?? "").slice(0, 200))}`;
-
-/**
- * Prints one poll's lines, priority first. With `rest`, the other lines go there in one write; if that write fails they
- * go to `out` instead, because the poll has already marked them seen and would never fetch them again.
- */
-export const writeInbound = (
-  all: readonly Inbound[],
-  out: (line: string) => void,
-  rest?: (text: string) => void,
-): void => {
-  const split = splitInbound(all);
-  for (const i of split.priority) out(formatSlackInbound(i));
-  if (split.rest.length === 0) return;
-  if (rest) {
-    try {
-      rest(split.rest.map((i) => `${formatSlackInbound(i)}\n`).join(""));
-      return;
-    } catch (e) {
-      out(`WARN --rest-to: ${e instanceof Error ? e.message : String(e)}; printing thread replies here`.slice(0, 300));
-    }
-  }
-  for (const i of split.rest) out(formatSlackInbound(i));
-};
 
 export const pollSlackInbound = async (
   slack: Slack,

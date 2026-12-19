@@ -41,6 +41,7 @@ Needs: bun 1.3+, herdr or hc, git, and the GitHub CLI (`gh`) for `merged`/`close
 | `hooks.transcribe` | none | `transcribe` (argv with `{file}`, prints the text) |
 | `supervision` | no ceilings by default (set wallMinutes, tokens or costUsd to enable); hung after 20 min | `freshness`, `launch`, `close` (see Supervision below) |
 | `repoIdentities` | none | `verify-pr`, `launch` footer: expected Git name and email per `owner/repo` (keys match without case) |
+| `slackNames` | none | `inbound slack --socket`: names that call the bot in a channel without an @mention; `DORI_SLACK_NAMES="a,b"` wins |
 
 Hooks are argv templates for your messenger CLI. `{thread}`, `{text}` and `{key}` are filled into each argument separately, so the text stays one argument whatever it contains.
 
@@ -179,9 +180,17 @@ Prints `INBOUND <source> <channel> <thread> <ts> <user> <text>`. It reads from t
 - `own-thread`: new replies in any thread the Dori posted in, tagged or not;
 - `unread`: DMs, group DMs and channels with unread mentions.
 
-With `--rest-to FILE`, stdout carries only the `unread` lines (DMs, group DMs and mention counts), and thread replies are appended to FILE for a second watcher: a watcher that batches or truncates a busy stream then never cuts a DM off behind thread chatter. The file must be writable at start; if a later write fails, those replies print on stdout instead. The file is never rotated.
+With `--rest-to FILE` (poll or `--socket`), stdout carries only DMs, group DMs and mentions, and every other line (thread replies, name calls) is appended to FILE for a second watcher: a watcher that batches or truncates a busy stream then never cuts a DM off behind thread chatter.
 
 Messages from other people and agents with a user ID are delivered; the Dori's own user, bot and app identities and housekeeping events are skipped. Every message the Dori posts records its thread in `<stateDir>/slack-threads.json`, whichever helper sends it, so a guest's untagged reply under a root posted with a raw API call is still found.
+
+### `dori inbound slack --socket [--loop MIN]`
+Adds Slack Socket Mode to the poll above (bot token, plus the app-level token in the file `DORI_SLACK_APP_TOKEN_FILE` names: owner-only and inside this home like `slack-token`, unless `DORI_SLACK_TOKEN_FILE_OUTSIDE_HOME=1`). It refuses to start when `DORI_LANE` is set, and launch passes the variable empty to lanes: a second connection for the same app would take events from the lead's. Prints `INBOUND_READY slack socket` on the first `hello`, then within seconds:
+- `mention` and `dm`: @mentions of the bot and DMs to it;
+- `namecall`: a human channel message that calls the bot by a `slackNames` name (a vocative or a bare name, not a name inside a word or followed by a particle);
+- `own-thread`: a reply in a channel thread the bot posted in.
+
+Every envelope is acked; a `disconnect` reopens the socket at once, 10 minutes with no frame reopens it quietly (a half-open connection never closes), and a drop or a failed open reconnects with doubling backoff (1 s to 60 s). The poll runs once, or every `--loop` minutes, and a message is printed once across both paths. Only the poll moves a thread's `seenTs`, so a reply the socket missed is still found by the next poll.
 
 ### `dori inbound telegram [--loop MIN]`
 Prints `INBOUND <source> <chat> <thread> <update-id> mid=<message_id> <from> <text>[ file=<kind>:<file_id>]`, keeping Slack's field order — `source` is `dm`, `topic`, `edit:dm` or `edit:topic`. `mid=<message_id>` is always present (never optional, so later fields never shift; `-` when unknown) and names the Telegram message behind the line: a new message and the edits that replace it share the same `mid=`, so a consumer can pair an edit with the original line. A media message appends ` file=<kind>:<file_id>` (voice, audio, video, video_note, animation, document, photo); the line carries the `file_id`, which a caller can pass to Telegram's `getFile`. Live-location shares arrive as a stream of edits carrying only coordinates — those are dropped, not one line each. The corrupt-offset WARN prints to stdout, like every other inbound WARN. Without `--loop` the command is exactly one poll and returns, productive or not. Long-polls `getUpdates`:
