@@ -12,6 +12,20 @@ export type Inbound = {
   readonly text?: string | undefined;
 };
 
+/**
+ * Lines a person is waiting on (a DM, a group DM, a mention) versus thread chatter. A busy listener's output is batched
+ * and truncated by the watcher reading it, so a DM printed after a burst of thread replies can be cut off unseen;
+ * `--rest-to FILE` sends the chatter to its own file and keeps stdout to the lines that must never wait.
+ */
+export const isPriorityInbound = (i: Inbound): boolean =>
+  i.source === "dm" || i.source === "mention" || i.source === "unread";
+
+/** Where one inbound line goes: stdout for a priority line, or always without a rest sink; otherwise the rest sink. */
+export const routeInbound =
+  (out: (line: string) => void, rest?: (line: string) => void) =>
+  (i: Inbound): void =>
+    (rest && !isPriorityInbound(i) ? rest : out)(formatSlackInbound(i));
+
 export const formatSlackInbound = (i: Inbound): string =>
   `INBOUND ${i.source} ${i.channel} ${i.threadTs ?? "-"} ${i.ts || "-"} ${i.user ?? "-"} ${JSON.stringify((i.text ?? "").slice(0, 200))}`;
 

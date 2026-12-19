@@ -83,6 +83,7 @@ Arm these as persistent monitors in your own session:
 | host guard | `dori guard --loop 1` | `^HOST_GUARD` |
 | freshness | `dori freshness --loop 5` | `^(NUDGED\|POSTED\|NO-REPORT\|PENDING-REPORT\|STALE-REPORT\|STALLED\|JOURNAL-ERROR\|WORKING-WHILE-PAUSED)` |
 | Slack inbound (Slack only) | `dori inbound slack --loop 1`, or `dori inbound slack --socket --loop 1` (below) | `^INBOUND` |
+| Slack thread replies (Slack only, with `--rest-to <stateDir>/slack-rest.log` on the line above) | `tail -n 0 -F <stateDir>/slack-rest.log` | `^INBOUND` |
 | Telegram inbound (Telegram only) | `DORI_TELEGRAM_TOKEN=… DORI_TELEGRAM_OWNER_ID=… dori inbound telegram --loop 1` | `^INBOUND` |
 | presence (optional) | `dori presence slack` or `dori presence discord` | `^PRESENCE_READY` |
 

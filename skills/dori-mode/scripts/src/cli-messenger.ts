@@ -1,10 +1,11 @@
+import { appendFileSync } from "node:fs";
 /** dori send, presence, inbound and transcribe: the messengers. */
 import { type Command, die, envSlackToken, every, slackAuth } from "./cli-context.ts";
 import { Discord, discordPresence } from "./messenger/discord.ts";
 import { fetchHttp, MessengerError, UnsafeMessageError } from "./messenger/http.ts";
 import { Slack } from "./messenger/slack.ts";
 import { slackIdentity } from "./messenger/slack-identity.ts";
-import { formatSlackInbound, pollSlackInbound } from "./messenger/slack-inbound.ts";
+import { type Inbound, pollSlackInbound, routeInbound } from "./messenger/slack-inbound.ts";
 import { inboundSink, laneRefusal, nameCaller, runSlackSocket } from "./messenger/slack-socket.ts";
 import { slackPresence } from "./messenger/slack-presence.ts";
 import { Telegram } from "./messenger/telegram.ts";
@@ -146,6 +147,7 @@ const slackSocketInbound = async (
   ledger: ThreadLedger,
   minutes: number,
   names: readonly string[],
+  print: (i: Inbound) => void,
 ): Promise<void> => {
   const refusal = laneRefusal(process.env);
   if (refusal) return die(refusal);
@@ -158,7 +160,7 @@ const slackSocketInbound = async (
   if (!appToken) return die("DORI_SLACK_APP_TOKEN_FILE is not set");
   const warn = (message: string) => console.log(`WARN ${message}`.slice(0, 300));
   const self = await slackIdentity(slack, warn);
-  const emit = inboundSink((i) => console.log(formatSlackInbound(i)));
+  const emit = inboundSink(print);
   const told = new Set<string>();
   const pollWarn = (message: string) => {
     if (!told.has(message)) warn(message);
@@ -187,14 +189,19 @@ const slackSocketInbound = async (
   await Promise.all([socket, poll]);
 };
 
-const inbound: Command = async ({ key, loopMinutes, config, values }) => {
+const inbound: Command = async ({ key, loopMinutes, config, values, opt }) => {
   const minutes = loopMinutes();
   if (key === "telegram") return await telegramInbound(config.stateDir, minutes);
   if (key !== "slack") die("inbound supports slack or telegram");
   const auth = slackAuth(envSlackToken() ?? die(NO_SLACK_TOKEN));
   const ledger = new ThreadLedger(`${config.stateDir}/slack-threads.json`);
   const slack = new Slack(fetchHttp, realClock, auth, undefined, ledger);
-  if (values["socket"] === true) return await slackSocketInbound(slack, ledger, minutes, config.slackNames);
+  const restTo = opt("rest-to");
+  const print = routeInbound(
+    (line) => console.log(line),
+    restTo ? (line) => appendFileSync(restTo, `${line}\n`) : undefined,
+  );
+  if (values["socket"] === true) return await slackSocketInbound(slack, ledger, minutes, config.slackNames, print);
   const told = new Set<string>();
   const warn = (message: string) => {
     if (!told.has(message)) console.log(`WARN ${message}`.slice(0, 300));
@@ -203,7 +210,7 @@ const inbound: Command = async ({ key, loopMinutes, config, values }) => {
   const self = await slackIdentity(slack, warn);
   console.log("INBOUND_READY slack");
   await every(minutes, async () => {
-    for (const i of await pollSlackInbound(slack, ledger, { ...self, warn })) console.log(formatSlackInbound(i));
+    for (const i of await pollSlackInbound(slack, ledger, { ...self, warn })) print(i);
   });
 };
 
