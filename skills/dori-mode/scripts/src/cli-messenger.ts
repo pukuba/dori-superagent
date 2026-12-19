@@ -197,6 +197,12 @@ const inbound: Command = async ({ key, loopMinutes, config, values, opt }) => {
   const ledger = new ThreadLedger(`${config.stateDir}/slack-threads.json`);
   const slack = new Slack(fetchHttp, realClock, auth, undefined, ledger);
   const restTo = opt("rest-to");
+  if (restTo)
+    try {
+      appendFileSync(restTo, "");
+    } catch (e) {
+      die(`--rest-to ${restTo} is not writable: ${e instanceof Error ? e.message : String(e)}`);
+    }
   const print = routeInbound(
     (line) => console.log(line),
     restTo ? (line) => appendFileSync(restTo, `${line}\n`) : undefined,

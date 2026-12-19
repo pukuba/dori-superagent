@@ -23,3 +23,16 @@ test("without a rest sink every line goes to stdout", () => {
   for (const i of [at("own-thread", "1.0"), at("dm", "2.0")]) route(i);
   expect(out).toHaveLength(2);
 });
+
+test("a failed rest write prints the line on stdout instead of dropping it", () => {
+  const out: string[] = [];
+  const route = routeInbound(
+    (l) => out.push(l),
+    () => {
+      throw new Error("EACCES");
+    },
+  );
+  route(at("own-thread", "1.0"));
+  expect(out[0]).toStartWith("WARN --rest-to: EACCES");
+  expect(out[1]).toStartWith("INBOUND own-thread");
+});
