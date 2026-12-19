@@ -138,7 +138,7 @@ export function listeners(p: Paths): Listener[] {
   } catch {
     // no supervisor.json: the documented commands
   }
-  return Object.entries({ ...DEFAULT_LISTENER_ARGS, ...custom })
+  const out: Listener[] = Object.entries({ ...DEFAULT_LISTENER_ARGS, ...custom })
     .filter(([kind]) => existsSync(join(p.home, `${kind}.env`)))
     .map(([kind, args]) => ({
       kind,
@@ -147,6 +147,17 @@ export function listeners(p: Paths): Listener[] {
       match: new RegExp(`^(\\S*/)?(bun\\s+)?\\S*(cli\\.ts|dori)\\s+inbound\\s+${kind}\\b`),
       command: `. ${shq(join(p.home, `${kind}.env`))}; cd ${shq(dir)} && bun src/cli.ts ${args}`,
     }));
+  // `inbound slack --rest-to FILE` keeps only DMs and mentions on stdout; the thread replies in FILE need their own
+  // watcher, or the lead stops seeing them.
+  const slack = Object.entries({ ...DEFAULT_LISTENER_ARGS, ...custom }).find(([kind]) => kind === "slack");
+  const restTo = slack && out.some((l) => l.kind === "slack") ? /--rest-to[= ](\S+)/.exec(slack[1])?.[1] : undefined;
+  if (restTo)
+    out.push({
+      kind: "slack-rest",
+      match: new RegExp(`^(\\S*/)?tail\\s(.*\\s)?-F\\s(.*\\s)?['"]?${escapeRe(restTo)}['"]?$`),
+      command: `tail -n 0 -F ${shq(restTo)}`,
+    });
+  return out;
 }
 
 /** Renders the repo's prompt into the home on every launch, exactly as \`dori up\` does, so a relaunch carries today's rules. */
