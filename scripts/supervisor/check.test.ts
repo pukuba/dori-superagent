@@ -235,6 +235,21 @@ describe("supervisor check", () => {
     expect(slack.test(`${AGENT} "arm: dori inbound slack --loop 1"`)).toBe(false);
   });
 
+  test("a slack listener with --rest-to also asks for a watcher on that file, matched by the tail the lead runs", async () => {
+    writeFileSync(join(home, "slack.env"), "");
+    const args = "inbound slack --socket --rest-to /h/state/slack-rest.log";
+    writeFileSync(join(home, "supervisor.json"), JSON.stringify({ listeners: { slack: args } }));
+    const kinds = () => Object.fromEntries(listeners(p).map((l) => [l.kind, l]));
+    expect(kinds()["slack"]!.command).toEndWith(`bun src/cli.ts ${args}`);
+    const rest = kinds()["slack-rest"]!;
+    expect(rest.command).toBe("tail -n 0 -F '/h/state/slack-rest.log'");
+    expect(rest.match.test("tail -n 0 -F /h/state/slack-rest.log")).toBe(true);
+    expect(rest.match.test("tail -n 0 -F /h/state/other.log")).toBe(false);
+    expect(rest.match.test(`${AGENT} "arm: tail -n 0 -F /h/state/slack-rest.log"`)).toBe(false);
+    writeFileSync(join(home, "supervisor.json"), JSON.stringify({ listeners: { slack: "inbound slack --socket" } }));
+    expect(kinds()["slack-rest"]).toBeUndefined();
+  });
+
   test("a pause file stops every repair", async () => {
     m.terms.delete("t1");
     mkdirSync(join(home, "supervisor"));
