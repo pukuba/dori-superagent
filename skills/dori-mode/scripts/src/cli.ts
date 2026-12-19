@@ -55,7 +55,7 @@ const USAGE = `dori <command> [options]
   presence <slack|discord>             keep the account shown as online until stopped
   transcribe <audio-file>              run hooks.transcribe and print the text
   inbound slack|telegram [--loop MIN]  print INBOUND lines: Slack unread thread replies / Telegram owner DMs, edits and media + configured topic
-                                       slack --rest-to FILE: stdout keeps DMs and mentions, thread replies go to FILE
+                                       slack --rest-to FILE: stdout keeps DMs and mention counts, thread replies go to FILE
                                        the Dori posted in (any helper), DMs and channels with unread mentions`;
 
 const config = await loadConfig().catch((e: unknown) =>

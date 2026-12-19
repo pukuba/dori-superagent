@@ -5,7 +5,7 @@ import { Discord, discordPresence } from "./messenger/discord.ts";
 import { fetchHttp, MessengerError, UnsafeMessageError } from "./messenger/http.ts";
 import { Slack } from "./messenger/slack.ts";
 import { slackIdentity } from "./messenger/slack-identity.ts";
-import { type Inbound, pollSlackInbound, splitInbound } from "./messenger/slack-inbound.ts";
+import { pollSlackInbound, writeInbound } from "./messenger/slack-inbound.ts";
 import { slackPresence } from "./messenger/slack-presence.ts";
 import { Telegram } from "./messenger/telegram.ts";
 import { envInt, fileTgInboundStore, telegramInboundLoop } from "./messenger/telegram-inbound.ts";
@@ -153,16 +153,20 @@ const inbound: Command = async ({ key, loopMinutes, config, opt }) => {
     told.add(message);
   };
   const self = await slackIdentity(slack, warn);
-  console.log("INBOUND_READY slack");
   const restTo = opt("rest-to");
-  const line = (i: Inbound) =>
-    `INBOUND ${i.source} ${i.channel} ${i.threadTs ?? "-"} ${i.ts || "-"} ${i.user ?? "-"} ${JSON.stringify((i.text ?? "").slice(0, 200))}`;
+  if (restTo)
+    try {
+      appendFileSync(restTo, "");
+    } catch (e) {
+      die(`--rest-to ${restTo} is not writable: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  console.log("INBOUND_READY slack");
   await every(minutes, async () => {
-    const { priority, rest } = splitInbound(await pollSlackInbound(slack, ledger, { ...self, warn }));
-    for (const i of priority) console.log(line(i));
-    if (restTo) {
-      if (rest.length > 0) appendFileSync(restTo, rest.map((i) => `${line(i)}\n`).join(""));
-    } else for (const i of rest) console.log(line(i));
+    writeInbound(
+      await pollSlackInbound(slack, ledger, { ...self, warn }),
+      (line) => console.log(line),
+      restTo ? (text) => appendFileSync(restTo, text) : undefined,
+    );
   });
 };
 

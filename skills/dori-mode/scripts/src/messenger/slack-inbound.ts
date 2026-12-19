@@ -56,7 +56,7 @@ async function userTokenOnly(
 }
 
 /**
- * Lines a person is waiting on (a DM, a group DM, a mention) versus thread chatter. A busy listener's output is batched
+ * Lines a person is waiting on (unread DMs, group DMs and mention counts) versus thread replies. A busy listener's output is batched
  * and truncated by the watcher reading it, so a DM printed after a burst of thread replies can be cut off unseen;
  * `--rest-to FILE` sends the chatter to its own file and keeps stdout to the lines that must never wait.
  */
@@ -66,6 +66,32 @@ export const splitInbound = (all: readonly Inbound[]): { readonly priority: Inbo
   priority: all.filter((i) => PRIORITY.has(i.source)),
   rest: all.filter((i) => !PRIORITY.has(i.source)),
 });
+
+export const formatSlackInbound = (i: Inbound): string =>
+  `INBOUND ${i.source} ${i.channel} ${i.threadTs ?? "-"} ${i.ts || "-"} ${i.user ?? "-"} ${JSON.stringify((i.text ?? "").slice(0, 200))}`;
+
+/**
+ * Prints one poll's lines, priority first. With `rest`, the other lines go there in one write; if that write fails they
+ * go to `out` instead, because the poll has already marked them seen and would never fetch them again.
+ */
+export const writeInbound = (
+  all: readonly Inbound[],
+  out: (line: string) => void,
+  rest?: (text: string) => void,
+): void => {
+  const split = splitInbound(all);
+  for (const i of split.priority) out(formatSlackInbound(i));
+  if (split.rest.length === 0) return;
+  if (rest) {
+    try {
+      rest(split.rest.map((i) => `${formatSlackInbound(i)}\n`).join(""));
+      return;
+    } catch (e) {
+      out(`WARN --rest-to: ${e instanceof Error ? e.message : String(e)}; printing thread replies here`.slice(0, 300));
+    }
+  }
+  for (const i of split.rest) out(formatSlackInbound(i));
+};
 
 export const pollSlackInbound = async (
   slack: Slack,
