@@ -25,6 +25,10 @@ export type Lane = {
   /** A pane stuck in `blocked` or `error`: when that stall was first seen, and whether the lead has been told. */
   blockedSince?: number;
   blockedAlerted?: boolean;
+  /** Last screen fingerprint, when it last changed, and whether the lead was told about the current stall (#373). */
+  screenPrint?: string;
+  progressAt?: number;
+  stallAlerted?: boolean;
   final?: { text: string; evidence: string[]; at: number };
   log: { at: number; kind: "start" | "report" | "ready" | "nudge" | "stuck" | "done" | "lost"; text: string }[];
 };

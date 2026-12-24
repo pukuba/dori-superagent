@@ -4,6 +4,7 @@ import { runHook } from "./hooks.ts";
 import { flushInbox, sendOrThrow, tellLead } from "./inbox.ts";
 import { Refusal } from "./refusal.ts";
 import { refText } from "./refs.ts";
+import { checkStall } from "./stall.ts";
 import type { Lane } from "./store-types.ts";
 
 export const NUDGE_MINUTES = [10, 20, 40] as const;
@@ -55,7 +56,7 @@ export async function dutyTick(d: Deps): Promise<DutyEvent[]> {
   for (const listed of d.store.lanes()) {
     if (!watched(listed)) continue;
     try {
-      const { status: st } = await d.runtimes.for(listed.sessionRef).probe(listed.sessionRef);
+      const { status: st, goal } = await d.runtimes.for(listed.sessionRef).probe(listed.sessionRef);
       // Re-read right before deciding and saving: a report, a READY or a migration may have landed during the probe.
       const lane = d.store.lane(listed.key);
       if (lane === undefined || !watched(lane) || lane.sessionRef.id !== listed.sessionRef.id) continue;
@@ -75,6 +76,9 @@ export async function dutyTick(d: Deps): Promise<DutyEvent[]> {
         delete lane.blockedSince;
         delete lane.blockedAlerted;
       }
+      // A lane that reported WAITING already named its blocker; any other open lane is checked for silent stalls.
+      if (lane.status === "working" && (await checkStall(d, lane, st, goal)))
+        events.push({ lane: lane.key, action: "stall" });
       if (st === "working") {
         lane.lastActivityAt = now;
         d.store.saveLane(lane);
