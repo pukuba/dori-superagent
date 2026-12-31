@@ -101,26 +101,12 @@ export async function mergeGate(d: Deps, prId: string, opts: { dryRun?: boolean 
       throw new Refusal(`MERGE_REFUSED ${refused[1]}`);
     }
     if (opts.dryRun) return `MERGE_OK ${pr.id} head=${sha} (dry run)`;
-    const method = await mergeMethod(d, pr.repo);
-    await gh(d, ["pr", "merge", String(pr.number), "--repo", pr.repo, method, "--match-head-commit", sha]);
+    await gh(d, ["pr", "merge", String(pr.number), "--repo", pr.repo, "--squash", "--match-head-commit", sha]);
     d.usage.record({ name: "dori.merge_decided", outcome: "merged" });
     return `MERGED ${pr.id} head=${sha}`;
   } finally {
     release();
   }
-}
-
-/** The repository decides which merge methods it allows; prefer a merge commit, then squash, then rebase. */
-async function mergeMethod(d: Deps, repo: string): Promise<"--merge" | "--squash" | "--rebase"> {
-  const s = JSON.parse(await gh(d, ["api", `repos/${repo}`])) as {
-    allow_merge_commit?: boolean;
-    allow_squash_merge?: boolean;
-    allow_rebase_merge?: boolean;
-  };
-  if (s.allow_merge_commit === true) return "--merge";
-  if (s.allow_squash_merge === true) return "--squash";
-  if (s.allow_rebase_merge === true) return "--rebase";
-  throw new Error(`${repo} reports no allowed merge method (allow_merge_commit/allow_squash_merge/allow_rebase_merge)`);
 }
 
 async function gateRefusal(d: Deps, pr: PrRef, sha: string): Promise<[MergeOutcome, string] | undefined> {
