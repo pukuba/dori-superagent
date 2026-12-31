@@ -110,17 +110,21 @@ export async function mergeGate(d: Deps, prId: string, opts: { dryRun?: boolean 
   }
 }
 
-/** The repository decides which merge methods it allows; prefer a merge commit, then squash, then rebase. */
+/**
+ * The repository decides which merge methods it allows; prefer a merge commit, then squash, then rebase.
+ * `gh repo view` reads them through GraphQL, which any reader can see (the REST allow_* fields need admin).
+ */
 async function mergeMethod(d: Deps, repo: string): Promise<"--merge" | "--squash" | "--rebase"> {
-  const s = JSON.parse(await gh(d, ["api", `repos/${repo}`])) as {
-    allow_merge_commit?: boolean;
-    allow_squash_merge?: boolean;
-    allow_rebase_merge?: boolean;
+  const fields = "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed";
+  const s = JSON.parse(await gh(d, ["repo", "view", repo, "--json", fields])) as {
+    mergeCommitAllowed?: boolean;
+    squashMergeAllowed?: boolean;
+    rebaseMergeAllowed?: boolean;
   };
-  if (s.allow_merge_commit === true) return "--merge";
-  if (s.allow_squash_merge === true) return "--squash";
-  if (s.allow_rebase_merge === true) return "--rebase";
-  throw new Error(`${repo} reports no allowed merge method (allow_merge_commit/allow_squash_merge/allow_rebase_merge)`);
+  if (s.mergeCommitAllowed === true) return "--merge";
+  if (s.squashMergeAllowed === true) return "--squash";
+  if (s.rebaseMergeAllowed === true) return "--rebase";
+  throw new Error(`${repo} reports no allowed merge method (${fields})`);
 }
 
 async function gateRefusal(d: Deps, pr: PrRef, sha: string): Promise<[MergeOutcome, string] | undefined> {

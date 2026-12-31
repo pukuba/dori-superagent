@@ -8,8 +8,8 @@ import { setup } from "./harness-setup.ts";
 describe("review + merge gate", () => {
   const head = "a".repeat(40);
   type Runs = { workflow_runs?: unknown[]; total_count?: number } | { fail: string } | { body: string };
-  type Settings = { allow_merge_commit?: boolean; allow_squash_merge?: boolean; allow_rebase_merge?: boolean };
-  function gh(w: World, checks: unknown[], runs: Runs = {}, settings: Settings = { allow_merge_commit: true }) {
+  type Settings = { mergeCommitAllowed?: boolean; squashMergeAllowed?: boolean; rebaseMergeAllowed?: boolean };
+  function gh(w: World, checks: unknown[], runs: Runs = {}, settings: Settings = { mergeCommitAllowed: true }) {
     w.gh = (argv) => {
       if (argv[1] === "view") return { code: 0, stdout: JSON.stringify({ headRefOid: head }) };
       if (argv[1] === "checks") return { code: 0, stdout: JSON.stringify(checks) };
@@ -17,15 +17,16 @@ describe("review + merge gate", () => {
         // Like GitHub: a method the repository disallows fails after the gate passed.
         const flag = argv.find((a) => a === "--merge" || a === "--squash" || a === "--rebase");
         const key = {
-          "--merge": "allow_merge_commit",
-          "--squash": "allow_squash_merge",
-          "--rebase": "allow_rebase_merge",
+          "--merge": "mergeCommitAllowed",
+          "--squash": "squashMergeAllowed",
+          "--rebase": "rebaseMergeAllowed",
         } as const;
         if (!flag || settings[key[flag as keyof typeof key]] !== true)
           return { code: 1, stdout: "", stderr: `${flag} merges are not allowed on this repository` };
         return { code: 0, stdout: "" };
       }
-      if (argv[0] === "api" && argv[1] === "repos/o/r") return { code: 0, stdout: JSON.stringify(settings) };
+      if (argv[0] === "repo" && argv[1] === "view" && argv[2] === "o/r")
+        return { code: 0, stdout: JSON.stringify(settings) };
       if (argv[0] === "api") {
         if ("fail" in runs) return { code: 1, stdout: "", stderr: runs.fail };
         if ("body" in runs) return { code: 0, stdout: runs.body };
@@ -71,10 +72,10 @@ describe("review + merge gate", () => {
 
   test("merge uses a method the repository allows: merge commit first, then squash, then rebase", async () => {
     const cases: [Settings, string][] = [
-      [{ allow_merge_commit: true, allow_squash_merge: false, allow_rebase_merge: false }, "--merge"],
-      [{ allow_merge_commit: true, allow_squash_merge: true, allow_rebase_merge: true }, "--merge"],
-      [{ allow_merge_commit: false, allow_squash_merge: true, allow_rebase_merge: true }, "--squash"],
-      [{ allow_merge_commit: false, allow_squash_merge: false, allow_rebase_merge: true }, "--rebase"],
+      [{ mergeCommitAllowed: true, squashMergeAllowed: false, rebaseMergeAllowed: false }, "--merge"],
+      [{ mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: true }, "--merge"],
+      [{ mergeCommitAllowed: false, squashMergeAllowed: true, rebaseMergeAllowed: true }, "--squash"],
+      [{ mergeCommitAllowed: false, squashMergeAllowed: false, rebaseMergeAllowed: true }, "--rebase"],
     ];
     for (const [settings, flag] of cases) {
       const { w, d } = setup();
@@ -85,12 +86,14 @@ describe("review + merge gate", () => {
       const merge = w.calls.find((c) => c.cmd === "gh" && c.argv[1] === "merge");
       expect(merge?.argv).toEqual(["pr", "merge", "7", "--repo", "o/r", flag, "--match-head-commit", head]);
     }
-    const { w, d } = setup();
-    gh(w, [{ name: "test", bucket: "pass" }], {}, {});
-    w.reviewer = () => ({ code: 0, stdout: "VERDICT: CLEAR" });
-    await review(d, "o/r#7");
-    await expect(mergeGate(d, "o/r#7")).rejects.toThrow("no allowed merge method");
-    expect(w.calls.some((c) => c.cmd === "gh" && c.argv[1] === "merge")).toBe(false);
+    for (const none of [{}, { mergeCommitAllowed: false, squashMergeAllowed: false, rebaseMergeAllowed: false }]) {
+      const { w, d } = setup();
+      gh(w, [{ name: "test", bucket: "pass" }], {}, none);
+      w.reviewer = () => ({ code: 0, stdout: "VERDICT: CLEAR" });
+      await review(d, "o/r#7");
+      await expect(mergeGate(d, "o/r#7")).rejects.toThrow("no allowed merge method");
+      expect(w.calls.some((c) => c.cmd === "gh" && c.argv[1] === "merge")).toBe(false);
+    }
   });
 
   test("a failed re-review at the same head invalidates the earlier CLEAR receipt and refuses merge", async () => {

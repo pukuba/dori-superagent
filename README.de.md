@@ -106,7 +106,7 @@ Der Lead, bei `[READY fix-flaky-login]`:
 ```sh
 dori review owner/repo#12            # fresh omo reviewer pinned to the head SHA; writes a receipt; exit 0 on CLEAR
 dori merge owner/repo#12 --dry-run   # MERGE_OK ... (dry run), or MERGE_REFUSED <why> with exit 2
-dori merge owner/repo#12             # gh pr merge --squash --match-head-commit <sha>
+dori merge owner/repo#12             # gh pr merge --merge|--squash|--rebase (what the repo allows) --match-head-commit <sha>
 dori done fix-flaky-login            # closes the lane's pane; only a READY lane can be closed
 ```
 
